@@ -36,6 +36,14 @@ sub token (%claims) {
 # BUILD validation
 like( exception { engine( resource => [] ) }, qr/resource/, 'empty resource rejected' );
 like( exception { engine( jwt_alg => 'RS256' ) }, qr/jwt_alg/, 'non-HS alg rejected' );
+like(
+    exception {
+        $class->new( signing_key => 'short', resource => 'https://rs.example/mcp',
+            issuer => 'https://as.example' );
+    },
+    qr/signing_key must be at least/,
+    'short signing_key rejected'
+);
 
 # happy path -> claims
 {

@@ -7,6 +7,7 @@ requires 'Scalar::Util';
 requires 'Try::Tiny';
 requires 'Crypt::JWT';
 requires 'JSON::MaybeXS';
+requires 'URI';
 requires 'Catalyst::Runtime', '5.90000';
 
 on test => sub {

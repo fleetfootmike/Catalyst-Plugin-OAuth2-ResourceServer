@@ -85,4 +85,30 @@ sub authget ( $path, $tok ) {
     is( $res->header('Cache-Control'), 'no-store', 'metadata no-store' );
 }
 
+# malformed Bearer attempt -> invalid_request 400 (not a bare 401)
+{
+    my $res = request( GET '/secure', Authorization => 'Bearer' );  # scheme, no token
+    is( $res->code, 400, 'malformed Bearer -> 400' );
+    like( $res->header('WWW-Authenticate'), qr/error="invalid_request"/,
+        'invalid_request' );
+}
+# a non-Bearer scheme -> bare 401 (no error code, RFC 6750 §3)
+{
+    my $res = request( GET '/secure', Authorization => 'Basic Zm9vOmJhcg==' );
+    is( $res->code, 401, 'non-Bearer scheme -> 401' );
+    unlike( $res->header('WWW-Authenticate'), qr/error=/, 'no error= for wrong scheme' );
+}
+# array-valued scope claim is honoured
+{
+    my $res = authget( '/secure', token( scope => ['gobby:read'] ) );
+    is( $res->code, 200, 'array scope claim accepted' );
+}
+# a die in oauth_resolve_subject -> clean 500 server_error (not an unhandled 500)
+{
+    my $res = authget( '/secure', token( sub => 'boom' ) );
+    is( $res->code, 500, 'resolver die -> 500' );
+    is( eval { decode_json( $res->content )->{error} } // '', 'server_error',
+        'generic server_error body, no leak' );
+}
+
 done_testing;

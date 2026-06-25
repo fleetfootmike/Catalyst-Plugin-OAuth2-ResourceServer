@@ -17,6 +17,7 @@ WriteMakefile(
         'Try::Tiny'              => 0,
         'Crypt::JWT'             => 0,
         'JSON::MaybeXS'          => 0,
+        'URI'                    => 0,
         'Catalyst::Runtime'      => '5.90000',
     },
     TEST_REQUIRES => {

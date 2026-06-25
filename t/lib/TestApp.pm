@@ -17,6 +17,7 @@ __PACKAGE__->config(
 
 # app subject resolver: load + re-validate the subject; undef => 401.
 sub oauth_resolve_subject ( $c, $claims ) {
+    die "resolver boom\n" if ( $claims->{sub} // '' ) eq 'boom';
     return undef if ( $claims->{sub} // '' ) eq 'inactive';
     return { id => $claims->{sub} };
 }

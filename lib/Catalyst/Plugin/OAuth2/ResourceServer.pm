@@ -3,6 +3,7 @@ use v5.36;
 use Scalar::Util qw/blessed/;
 use JSON::MaybeXS ();
 use Try::Tiny;
+use URI ();
 use Catalyst::Plugin::OAuth2::ResourceServer::Server;
 use Catalyst::Plugin::OAuth2::ResourceServer::Error;
 
@@ -35,9 +36,20 @@ sub oauth_challenge ( $c, $err = undef ) {
     push @p, qq{scope="${\ $err->scope}"}
         if $err && defined $err->scope;
     if ( $status == 401 ) {
-        my $cfg = $c->_oauth_rs_config;
-        my $url = $cfg->{resource_metadata_url}
-            // ( ( $cfg->{issuer} // '' ) . '/.well-known/oauth-protected-resource' );
+        my $cfg  = $c->_oauth_rs_config;
+        my $base = ref $cfg->{resource} eq 'ARRAY'
+            ? ( $cfg->{resource}[0] // '' )
+            : ( $cfg->{resource} // '' );
+        my $url = $cfg->{resource_metadata_url} // do {
+            # RFC 9728 §3.1: insert the well-known segment after the authority,
+            # before the resource's path.
+            my $u    = URI->new($base);
+            my $path = $u->can('path') ? ( $u->path // '' ) : '';
+            $path = '' if $path eq '/';
+            $u->path( '/.well-known/oauth-protected-resource' . $path )
+                if $u->can('path');
+            $u->as_string;
+        };
         push @p, qq{resource_metadata="$url"};
     }
     my $hdr = 'Bearer' . ( @p ? ' ' . join( ', ', @p ) : '' );
@@ -57,36 +69,62 @@ sub oauth_protect ( $c ) {
     # RFC 7235 auth-scheme names are case-insensitive.
     my ($jwt) = $auth =~ /\A Bearer \s+ (\S+) \z/xi;
     unless ( defined $jwt && length $jwt ) {
-        $c->oauth_challenge;    # plain 401, missing token
+        # RFC 6750 §3: a malformed *Bearer* attempt is invalid_request; an
+        # absent header or a different/unsupported scheme gets a bare 401.
+        if ( $auth =~ /\A \s* Bearer \b/xi ) {
+            $c->oauth_challenge(
+                Catalyst::Plugin::OAuth2::ResourceServer::Error->new(
+                    error => 'invalid_request', http_status => 400 ) );
+        }
+        else {
+            $c->oauth_challenge;    # no credentials -> plain 401
+        }
         return 0;
     }
 
+    # Token verification: a structured Error is a token failure (-> its 401);
+    # anything else (engine misconfig, internal bug) is a 500, never invalid_token.
+    my $verified = 1;
     my $claims = try {
         $c->_oauth_rs_engine->verify_token($jwt);
     }
     catch {
-        my $err =
-            ( blessed $_ && $_->isa('Catalyst::Plugin::OAuth2::ResourceServer::Error') )
-            ? $_
-            : Catalyst::Plugin::OAuth2::ResourceServer::Error->new(
-            error => 'invalid_token', http_status => 401 );
-        $c->oauth_challenge($err);
+        if ( blessed $_
+            && $_->isa('Catalyst::Plugin::OAuth2::ResourceServer::Error') )
+        {
+            $c->oauth_challenge($_);
+        }
+        else {
+            $c->log->error("OAuth2 RS: token verification error: $_")
+                if $c->can('log');
+            $c->_oauth_server_error;
+        }
+        $verified = 0;
         undef;
     };
-    return 0 unless $claims;
+    return 0 unless $verified;
 
+    # Subject resolution is an app hook; a die in it is an internal error (500),
+    # NOT an invalid_token. An undef return means the subject is rejected (401).
     my $identity;
     if ( $c->can('oauth_resolve_subject') ) {
-        $identity = $c->oauth_resolve_subject($claims);
+        my $resolved = 1;
+        $identity = try {
+            $c->oauth_resolve_subject($claims);
+        }
+        catch {
+            $c->log->error("OAuth2 RS: oauth_resolve_subject died: $_")
+                if $c->can('log');
+            $c->_oauth_server_error;
+            $resolved = 0;
+            undef;
+        };
+        return 0 unless $resolved;
         unless ($identity) {
-            # Generic description: do not distinguish "valid token, inactive
-            # subject" from "invalid token" in the client-facing challenge.
+            # subject rejected -> generic 401 (no account-state leak)
             $c->oauth_challenge(
                 Catalyst::Plugin::OAuth2::ResourceServer::Error->new(
-                    error       => 'invalid_token',
-                    http_status => 401,
-                )
-            );
+                    error => 'invalid_token', http_status => 401 ) );
             return 0;
         }
     }
@@ -95,17 +133,36 @@ sub oauth_protect ( $c ) {
     return 1;
 }
 
+# Render a clean 500 for an internal/operational failure (engine misconfig, a
+# die in an app hook) — never leak the underlying reason to the client.
+sub _oauth_server_error ( $c ) {
+    my $res = $c->response;
+    $res->status(500);
+    $res->content_type('application/json');
+    $res->header( 'Cache-Control' => 'no-store' );
+    $res->body( $JSON->encode( { error => 'server_error' } ) );
+    return;
+}
+
 sub oauth_claims ( $c )   { return ( $c->stash->{$SLOT} // {} )->{claims} }
 sub oauth_identity ( $c ) { return ( $c->stash->{$SLOT} // {} )->{identity} }
 
 sub oauth_scopes ( $c ) {
     my $claims = $c->oauth_claims or return ();
     my $s = $claims->{scope};
-    return () unless defined $s && length $s;
+    return ()  unless defined $s;
+    return @$s if ref $s eq 'ARRAY';   # some ASes emit scope as a JSON array
+    return ()  unless length $s;
     return split ' ', $s;
 }
 
 sub oauth_assert_scope ( $c, @required ) {
+    # oauth_protect must have run; without verified claims this is an
+    # unauthenticated request (401), not insufficient scope (403).
+    unless ( $c->stash->{$SLOT} ) {
+        $c->oauth_challenge;    # bare 401
+        return 0;
+    }
     my %have = map { $_ => 1 } $c->oauth_scopes;
     my @missing = grep { !$have{$_} } @required;
     if (@missing) {
@@ -229,7 +286,9 @@ Optional arrayref of scope strings to advertise in the metadata document.
 =item C<resource_metadata_url>
 
 Optional override for the C<resource_metadata> URI embedded in 401 challenges.
-Defaults to C<< $issuer . '/.well-known/oauth-protected-resource' >>.
+Defaults to the well-known path derived from the C<resource> URI (RFC 9728 §3.1):
+the C</.well-known/oauth-protected-resource> segment is inserted after the
+authority and before any path of the first C<resource> value.
 
 =back
 
@@ -241,6 +300,10 @@ RFC 6750 challenges + an RFC 9728 protected-resource metadata document. The
 verification engine lives in
 L<Catalyst::Plugin::OAuth2::ResourceServer::Server>; this module is the thin
 Catalyst seam.
+
+Challenge and metadata responses are sent with C<Cache-Control: no-store>. The
+consuming application is responsible for setting an appropriate C<Cache-Control>
+on its own protected responses (RFC 6750 §5.3).
 
 =head1 METHODS
 
@@ -299,6 +362,13 @@ Optional method the consuming application may define. Receives the Catalyst
 context and the decoded JWT claims hashref; should return an identity value
 (any truthy scalar or hashref) to allow the request, or C<undef> to reject
 it with a generic 401 C<invalid_token> challenge.
+
+B<Security note:> if you do not provide C<oauth_resolve_subject>, C<oauth_protect>
+accepts any cryptographically valid, non-expired token without checking whether
+the subject still exists or is active. Token revocation and account-deactivation
+enforcement depend entirely on this hook; omitting it means a revoked subject's
+token keeps working until it expires. Also: C<oauth_identity> is C<undef> when no
+resolver is defined, so guard before dereferencing it.
 
 =cut
 
