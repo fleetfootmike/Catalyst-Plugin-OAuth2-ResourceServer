@@ -12,6 +12,7 @@ WriteMakefile(
         'Moo'                    => 0,
         'MooX::StrictConstructor' => 0,
         'namespace::clean'       => 0,
+        'Carp'                   => 0,
         'Scalar::Util'           => 0,
         'Try::Tiny'              => 0,
         'Crypt::JWT'             => 0,

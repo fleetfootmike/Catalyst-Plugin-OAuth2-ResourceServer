@@ -1,5 +1,11 @@
 # Catalyst::Plugin::OAuth2::ResourceServer
 
-MCP-profile OAuth 2.1 Resource Server for Catalyst: bearer-token JWT
-verification, an app subject-resolver hook, scope assertion, and RFC 6750 /
-RFC 9728 challenges + protected-resource metadata. See the module POD.
+An MCP-profile OAuth 2.1 Resource Server for Catalyst: HS256 bearer-JWT
+verification (signature, `aud`, `exp`, `iss`), an app subject-resolver hook for
+per-request re-validation, scope assertion, and RFC 6750 challenges + an
+RFC 9728 protected-resource metadata document. Verification config is
+app-supplied; the distribution carries no application specifics.
+
+Pairs with `Catalyst::Plugin::OAuth2::AuthorizationServer` (it mints, this
+verifies) via a shared signing key. Part of the Gobby MCP endpoint work
+(sub-spec [02d]). See the module POD for configuration and the hook contract.

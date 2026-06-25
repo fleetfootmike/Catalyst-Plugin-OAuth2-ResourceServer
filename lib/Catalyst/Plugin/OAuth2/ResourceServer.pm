@@ -148,6 +148,91 @@ sub oauth_protected_resource_metadata ( $c ) {
 Catalyst::Plugin::OAuth2::ResourceServer - MCP-profile OAuth 2.1 Resource
 Server plugin for Catalyst
 
+=head1 SYNOPSIS
+
+    package MyApp;
+    use Catalyst qw/+Catalyst::Plugin::OAuth2::ResourceServer/;
+
+    __PACKAGE__->config(
+        'Catalyst::Plugin::OAuth2::ResourceServer' => {
+            signing_key           => $ENV{MCP_OAUTH_JWT_KEY},  # same key the AS mints with
+            resource              => 'https://api.example/mcp',
+            issuer                => 'https://api.example',
+            authorization_servers => ['https://api.example'],
+            scopes_supported      => ['gobby:read'],
+        },
+    );
+
+    # re-validate the subject on every request; return undef to force a 401
+    sub oauth_resolve_subject ( $c, $claims ) {
+        my $user = MyApp::User->active->find( $claims->{sub} ) or return undef;
+        return $user;
+    }
+
+    __PACKAGE__->setup;
+
+    # in a controller
+    sub mcp :Path('/mcp') :Args(0) {
+        my ( $self, $c ) = @_;
+        return unless $c->oauth_protect;
+        return unless $c->oauth_assert_scope('gobby:read');
+        # $c->oauth_identity / $c->oauth_claims now available
+    }
+
+Mount C<oauth_protected_resource_metadata> at
+C</.well-known/oauth-protected-resource>.
+
+=head1 CONFIGURATION
+
+Configuration is supplied under the key C<Catalyst::Plugin::OAuth2::ResourceServer>
+in the Catalyst app config. The seam reads keys by name, so a typo'd key is
+silently ignored (a missing I<required> engine key such as C<signing_key> still
+croaks at construction, but a typo'd C<authorization_servers> just yields an
+empty list in the metadata document).
+
+=over 4
+
+=item C<signing_key> (required)
+
+The symmetric key (plain string for HS256/HS384/HS512) used to verify bearer
+JWTs. Must match the key the Authorization Server mints with.
+
+=item C<resource> (required)
+
+The resource identifier (URI string, or arrayref of URIs) used to verify the
+C<aud> claim. The first element is advertised as the canonical resource id in
+the metadata document.
+
+=item C<issuer> (required)
+
+The expected C<iss> claim value; tokens from other issuers are rejected.
+
+=item C<jwt_alg>
+
+The permitted JWT algorithm. Defaults to C<HS256>; supported values are
+C<HS256>, C<HS384>, C<HS512>.
+
+=item C<leeway>
+
+Seconds of clock-skew leeway for C<exp> verification. Default 0.
+
+=item C<authorization_servers>
+
+Arrayref of Authorization Server URIs. Included in the RFC 9728 metadata
+document; not used for token verification. A typo here yields an empty list
+in the metadata — it is not caught at construction.
+
+=item C<scopes_supported>
+
+Optional arrayref of scope strings to advertise in the metadata document.
+
+=item C<resource_metadata_url>
+
+Optional override for the C<resource_metadata> URI embedded in 401 challenges.
+Defaults to C<< $issuer . '/.well-known/oauth-protected-resource' >>.
+
+=back
+
 =head1 DESCRIPTION
 
 Protects Catalyst routes with OAuth 2.1 bearer tokens: verifies the access-token

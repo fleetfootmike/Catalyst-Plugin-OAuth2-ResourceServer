@@ -2,6 +2,7 @@ requires 'perl', '5.036';
 requires 'Moo';
 requires 'MooX::StrictConstructor';
 requires 'namespace::clean';
+requires 'Carp';
 requires 'Scalar::Util';
 requires 'Try::Tiny';
 requires 'Crypt::JWT';
