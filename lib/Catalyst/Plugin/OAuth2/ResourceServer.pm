@@ -7,7 +7,7 @@ use URI ();
 use Catalyst::Plugin::OAuth2::ResourceServer::Server;
 use Catalyst::Plugin::OAuth2::ResourceServer::Error;
 
-our $VERSION = '0.001';
+our $VERSION = '0.002';
 
 my $CONFIG_KEY = 'Catalyst::Plugin::OAuth2::ResourceServer';
 my $SLOT       = 'Catalyst::Plugin::OAuth2::ResourceServer/ctx';

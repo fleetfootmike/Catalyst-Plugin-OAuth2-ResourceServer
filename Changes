@@ -1,4 +1,7 @@
 Revision history for Catalyst-Plugin-OAuth2-ResourceServer
 
-0.001     Unreleased
+0.002     Unreleased
+          - Version bump so consumers reliably install the current code over any
+            0.001 already present in an environment (cpanm treats same-version as
+            satisfied); no code change from the 0.001 line below.
           - Initial MCP-profile OAuth 2.1 Resource Server.

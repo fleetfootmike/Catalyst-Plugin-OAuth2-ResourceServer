@@ -6,7 +6,7 @@ use Try::Tiny;
 use Crypt::JWT qw/decode_jwt/;
 use Catalyst::Plugin::OAuth2::ResourceServer::Error;
 
-our $VERSION = '0.001';
+our $VERSION = '0.002';
 
 has signing_key => ( is => 'ro', required => 1 );
 has resource    => ( is => 'ro', required => 1 );
