@@ -1,6 +1,11 @@
 .perlcriticrc
 Changes
 cpanfile
+examples/README.md
+examples/app.psgi
+examples/client.pl
+examples/lib/Example/OAuthRS.pm
+examples/lib/Example/OAuthRS/Controller/Root.pm
 lib/Catalyst/Plugin/OAuth2/ResourceServer.pm
 lib/Catalyst/Plugin/OAuth2/ResourceServer/Error.pm
 lib/Catalyst/Plugin/OAuth2/ResourceServer/Server.pm

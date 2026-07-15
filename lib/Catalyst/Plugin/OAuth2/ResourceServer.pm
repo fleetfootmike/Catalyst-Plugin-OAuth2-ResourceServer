@@ -370,6 +370,14 @@ enforcement depend entirely on this hook; omitting it means a revoked subject's
 token keeps working until it expires. Also: C<oauth_identity> is C<undef> when no
 resolver is defined, so guard before dereferencing it.
 
+=head1 EXAMPLES
+
+A runnable example lives in F<examples/>: a small Catalyst app protecting
+C</api/whoami> with a Bearer token, plus a core-Perl client that mints its own
+demo JWT (via C<Crypt::JWT>) to exercise it. Start it with
+C<plackup examples/app.psgi> and run C<perl examples/client.pl>. See
+F<examples/README.md>.
+
 =cut
 
 1;
