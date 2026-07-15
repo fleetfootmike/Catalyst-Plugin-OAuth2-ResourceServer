@@ -9,3 +9,12 @@ app-supplied; the distribution carries no application specifics.
 Pairs with `Catalyst::Plugin::OAuth2::AuthorizationServer` (it mints, this
 verifies) via a shared signing key. Part of the Gobby MCP endpoint work
 (sub-spec [02d]). See the module POD for configuration and the hook contract.
+
+## Author
+
+Mike Whitaker <mike@altrion.org>
+
+## License
+
+This library is free software; you can redistribute it and/or modify it
+under the terms of the Artistic License, as distributed with Perl.

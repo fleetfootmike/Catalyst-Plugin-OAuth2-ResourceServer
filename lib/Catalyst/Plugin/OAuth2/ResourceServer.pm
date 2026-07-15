@@ -378,6 +378,15 @@ demo JWT (via C<Crypt::JWT>) to exercise it. Start it with
 C<plackup examples/app.psgi> and run C<perl examples/client.pl>. See
 F<examples/README.md>.
 
+=head1 AUTHOR
+
+Mike Whitaker <mike@altrion.org>
+
+=head1 LICENSE
+
+This library is free software; you can redistribute it and/or modify it
+under the terms of the Artistic License, as distributed with Perl.
+
 =cut
 
 1;
