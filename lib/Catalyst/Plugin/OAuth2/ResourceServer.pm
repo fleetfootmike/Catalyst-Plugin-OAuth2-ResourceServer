@@ -15,6 +15,34 @@ my $JSON       = JSON::MaybeXS->new( utf8 => 1, canonical => 1 );
 
 sub _oauth_rs_config ( $c ) { return $c->config->{$CONFIG_KEY} // {} }
 
+# RFC 7230 quoted-string: backslash-escape `\` and `"` so a value carrying
+# either cannot terminate the quoted-string or forge extra auth-params.
+# A plain function, not a method.
+sub _oauth_rs_quote_hval ( $value ) {
+    my $v = $value // '';
+    $v =~ s/([\\"])/\\$1/g;
+    return $v;
+}
+
+# RFC 9728 3.1: derive the protected-resource metadata URL from the resource
+# identifier by inserting the well-known segment after the authority, before
+# the resource's path. This is only defined for an http(s) resource id: for a
+# URN or any other non-hierarchical scheme there is no authority to insert
+# after, so return undef and let the caller omit the parameter rather than
+# emit a malformed one. A plain function, not a method.
+sub _oauth_rs_metadata_url ( $base ) {
+    return undef unless defined $base && length $base;
+    my $u = URI->new($base);
+    return undef unless $u->can('scheme') && defined $u->scheme;
+    return undef unless $u->scheme =~ /\A https? \z/xi;
+    return undef unless $u->can('authority') && $u->can('path');
+    return undef unless defined $u->authority && length $u->authority;
+    my $path = $u->path // '';
+    $path = '' if $path eq '/';
+    $u->path( '/.well-known/oauth-protected-resource' . $path );
+    return $u->as_string;
+}
+
 # Per-request engine built from config. Only the engine's own attrs are passed
 # (StrictConstructor rejects the seam/metadata-only keys).
 sub _oauth_rs_engine ( $c ) {
@@ -29,28 +57,35 @@ sub _oauth_rs_engine ( $c ) {
 sub oauth_challenge ( $c, $err = undef ) {
     my $status = ( $err && $err->http_status ) ? $err->http_status : 401;
     my @p;
-    push @p, qq{error="${\ $err->error}"}
+    push @p, sprintf( 'error="%s"', _oauth_rs_quote_hval( $err->error ) )
         if $err && defined $err->error;
-    push @p, qq{error_description="${\ $err->error_description}"}
+    push @p,
+        sprintf( 'error_description="%s"',
+        _oauth_rs_quote_hval( $err->error_description ) )
         if $err && defined $err->error_description;
-    push @p, qq{scope="${\ $err->scope}"}
+    push @p, sprintf( 'scope="%s"', _oauth_rs_quote_hval( $err->scope ) )
         if $err && defined $err->scope;
     if ( $status == 401 ) {
         my $cfg  = $c->_oauth_rs_config;
         my $base = ref $cfg->{resource} eq 'ARRAY'
             ? ( $cfg->{resource}[0] // '' )
             : ( $cfg->{resource} // '' );
-        my $url = $cfg->{resource_metadata_url} // do {
-            # RFC 9728 §3.1: insert the well-known segment after the authority,
-            # before the resource's path.
-            my $u    = URI->new($base);
-            my $path = $u->can('path') ? ( $u->path // '' ) : '';
-            $path = '' if $path eq '/';
-            $u->path( '/.well-known/oauth-protected-resource' . $path )
-                if $u->can('path');
-            $u->as_string;
-        };
-        push @p, qq{resource_metadata="$url"};
+        # An explicit override always wins; otherwise derive it, which only
+        # works for an http(s) resource id.
+        my $url = $cfg->{resource_metadata_url} // _oauth_rs_metadata_url($base);
+        if ( defined $url && length $url ) {
+            push @p,
+                sprintf( 'resource_metadata="%s"', _oauth_rs_quote_hval($url) );
+        }
+        else {
+            # Warn once per process: omitting the parameter is correct, but the
+            # deployer probably wants to set resource_metadata_url explicitly.
+            state $warned = 0;
+            $c->log->warn( 'OAuth2 RS: cannot derive resource_metadata from a '
+                    . 'non-http(s) resource identifier; set resource_metadata_url '
+                    . 'explicitly to advertise it in 401 challenges' )
+                if !$warned++ && $c->can('log');
+        }
     }
     my $hdr = 'Bearer' . ( @p ? ' ' . join( ', ', @p ) : '' );
 
@@ -69,7 +104,7 @@ sub oauth_protect ( $c ) {
     # RFC 7235 auth-scheme names are case-insensitive.
     my ($jwt) = $auth =~ /\A Bearer \s+ (\S+) \z/xi;
     unless ( defined $jwt && length $jwt ) {
-        # RFC 6750 §3: a malformed *Bearer* attempt is invalid_request; an
+        # RFC 6750 section 3: a malformed *Bearer* attempt is invalid_request; an
         # absent header or a different/unsupported scheme gets a bare 401.
         if ( $auth =~ /\A \s* Bearer \b/xi ) {
             $c->oauth_challenge(
@@ -95,7 +130,9 @@ sub oauth_protect ( $c ) {
             $c->oauth_challenge($_);
         }
         else {
-            $c->log->error("OAuth2 RS: token verification error: $_")
+            # Deliberately a fixed string: this path is credential-adjacent and
+            # the exception could carry token material.
+            $c->log->error('OAuth2 RS: token verification failed')
                 if $c->can('log');
             $c->_oauth_server_error;
         }
@@ -113,7 +150,11 @@ sub oauth_protect ( $c ) {
             $c->oauth_resolve_subject($claims);
         }
         catch {
-            $c->log->error("OAuth2 RS: oauth_resolve_subject died: $_")
+            # Fixed string for the same reason as the verify_token catch above:
+            # the hook is handed the verified claims, so an exception raised in
+            # it can carry them into the log. The host app is better placed to
+            # log its own failure detail than we are to guess what is safe.
+            $c->log->error('OAuth2 RS: oauth_resolve_subject died')
                 if $c->can('log');
             $c->_oauth_server_error;
             $resolved = 0;
@@ -134,7 +175,7 @@ sub oauth_protect ( $c ) {
 }
 
 # Render a clean 500 for an internal/operational failure (engine misconfig, a
-# die in an app hook) — never leak the underlying reason to the client.
+# die in an app hook): never leak the underlying reason to the client.
 sub _oauth_server_error ( $c ) {
     my $res = $c->response;
     $res->status(500);
@@ -271,13 +312,14 @@ C<HS256>, C<HS384>, C<HS512>.
 
 =item C<leeway>
 
-Seconds of clock-skew leeway for C<exp> verification. Default 0.
+Seconds of clock-skew leeway for C<exp>, C<nbf> and C<iat> verification.
+Default 0.
 
 =item C<authorization_servers>
 
 Arrayref of Authorization Server URIs. Included in the RFC 9728 metadata
 document; not used for token verification. A typo here yields an empty list
-in the metadata — it is not caught at construction.
+in the metadata: it is not caught at construction.
 
 =item C<scopes_supported>
 
@@ -285,10 +327,25 @@ Optional arrayref of scope strings to advertise in the metadata document.
 
 =item C<resource_metadata_url>
 
-Optional override for the C<resource_metadata> URI embedded in 401 challenges.
-Defaults to the well-known path derived from the C<resource> URI (RFC 9728 §3.1):
-the C</.well-known/oauth-protected-resource> segment is inserted after the
-authority and before any path of the first C<resource> value.
+Override for the C<resource_metadata> URI embedded in 401 challenges. When set,
+it is used verbatim and always wins over the derivation below.
+
+When it is not set, the URI is derived from the first C<resource> value per
+RFC 9728 section 3.1: the C</.well-known/oauth-protected-resource> segment is
+inserted after the authority and before any path of the resource. So
+C<https://api.example.com/v1> derives
+C<https://api.example.com/.well-known/oauth-protected-resource/v1>, and
+C<https://api.example.com> derives
+C<https://api.example.com/.well-known/oauth-protected-resource>.
+
+B<Derivation only works for an C<http> or C<https> resource identifier.> A URN
+(C<urn:example:resource>) or any other non-hierarchical scheme has no authority
+to insert the well-known segment after, so nothing can be derived: the
+C<resource_metadata> parameter is then B<omitted> from the challenge (which
+remains a valid RFC 6750 C<Bearer> challenge; C<resource_metadata> is optional)
+and a warning is logged once per process. If your C<resource> is not an http(s)
+URI and you want 401 challenges to advertise your metadata document, you must
+set C<resource_metadata_url> explicitly.
 
 =back
 
@@ -303,7 +360,7 @@ Catalyst seam.
 
 Challenge and metadata responses are sent with C<Cache-Control: no-store>. The
 consuming application is responsible for setting an appropriate C<Cache-Control>
-on its own protected responses (RFC 6750 §5.3).
+on its own protected responses (RFC 6750 section 5.3).
 
 =head1 METHODS
 
@@ -352,7 +409,10 @@ C</.well-known/oauth-protected-resource>.
 
 Writes a C<WWW-Authenticate: Bearer> response. C<$err> is an optional
 L<Catalyst::Plugin::OAuth2::ResourceServer::Error> object. 401 responses
-always include a C<resource_metadata> parameter.
+include a C<resource_metadata> parameter whenever one is available: either
+configured via C<resource_metadata_url> or derivable from an http(s)
+C<resource> (see L</CONFIGURATION>). All parameter values are escaped as
+RFC 7230 quoted-strings.
 
 =head1 APP HOOKS
 

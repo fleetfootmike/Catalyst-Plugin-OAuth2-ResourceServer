@@ -17,5 +17,9 @@ t/catalyst-app.t
 t/error.t
 t/lib/TestApp.pm
 t/lib/TestApp/Controller/Root.pm
+t/lib/TestAppURN.pm
+t/lib/TestAppURN/Controller/Root.pm
+t/metadata-url.t
 t/perl_critic.t
 t/server-verify.t
+t/urn-resource.t

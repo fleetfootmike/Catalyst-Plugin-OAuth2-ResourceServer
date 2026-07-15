@@ -97,4 +97,75 @@ for my $name ( sort keys %fail ) {
 like( exception { engine( bogus_key => 1 ) }, qr/bogus_key|StrictConstructor|not.*(allowed|listed)/i,
     'unknown config key croaks' );
 
+# --- nbf (RFC 7519 4.1.5): validate-if-present, honouring leeway ---
+{
+    my $e = exception { engine->verify_token( token( nbf => time + 300 ) ) };
+    isa_ok( $e, 'Catalyst::Plugin::OAuth2::ResourceServer::Error', 'future nbf' );
+    is( $e->error, 'invalid_token', 'future nbf -> invalid_token' );
+    is( $e->http_status, 401, 'future nbf -> 401' );
+}
+ok( engine->verify_token( token( nbf => time - 300 ) ), 'past nbf accepted' );
+
+# nbf is OPTIONAL: the companion AuthorizationServer never mints one, so a
+# token without nbf must still verify.
+ok( engine->verify_token( token() ), 'absent nbf accepted (claim is optional)' );
+
+# leeway applies to nbf as well as exp: just-not-yet-valid is tolerated inside
+# the window, and still rejected outside it.
+ok( engine( leeway => 30 )->verify_token( token( nbf => time + 10 ) ),
+    'nbf inside leeway accepted' );
+isa_ok(
+    exception { engine( leeway => 30 )->verify_token( token( nbf => time + 300 ) ) },
+    'Catalyst::Plugin::OAuth2::ResourceServer::Error',
+    'nbf beyond leeway'
+);
+
+# --- iat (RFC 7519 4.1.6): validate-if-present, honouring leeway ---
+{
+    my $e = exception { engine->verify_token( token( iat => time + 300 ) ) };
+    isa_ok( $e, 'Catalyst::Plugin::OAuth2::ResourceServer::Error', 'future iat' );
+    is( $e->error, 'invalid_token', 'future iat -> invalid_token' );
+}
+ok( engine->verify_token( token( iat => time - 5 ) ), 'past iat accepted' );
+
+# iat is OPTIONAL per RFC 7519, so an absent iat must not be a rejection.
+ok( engine->verify_token( token() ), 'absent iat accepted (claim is optional)' );
+ok( engine( leeway => 30 )->verify_token( token( iat => time + 10 ) ),
+    'iat inside leeway accepted' );
+
+# The claim shape the companion AuthorizationServer actually mints (iss, aud,
+# iat, exp; no nbf) must verify: this pins RS/AS interop.
+{
+    my $now = time;
+    my $as_token = encode_jwt(
+        payload => {
+            sub   => 'user-1',
+            iss   => 'https://as.example',
+            aud   => 'https://rs.example/mcp',
+            iat   => $now,
+            exp   => $now + 3600,
+            scope => 'gobby:read',
+        },
+        alg => 'HS256',
+        key => $KEY,
+    );
+    ok( engine->verify_token($as_token), 'a token shaped as the companion AS mints it verifies' );
+}
+
+# --- issuer matching is EXACT, not substring (Crypt::JWT: scalar verify_iss
+# means string equality; a regex match would need a qr// ref) ---
+{
+    for my $iss ( 'https://as.exampleEVIL', 'https://as.example.evil.test',
+        'evil-https://as.example', 'https://as.exampl' )
+    {
+        my $e = exception { engine->verify_token( token( iss => $iss ) ) };
+        isa_ok( $e, 'Catalyst::Plugin::OAuth2::ResourceServer::Error',
+            "iss '$iss' rejected" );
+        is( $e->error, 'invalid_token', "iss '$iss' -> invalid_token" );
+    }
+    # ... and the exactly-equal issuer still passes
+    ok( engine->verify_token( token( iss => 'https://as.example' ) ),
+        'exactly-equal iss accepted' );
+}
+
 done_testing;

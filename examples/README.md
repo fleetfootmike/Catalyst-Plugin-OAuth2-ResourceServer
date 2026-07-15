@@ -9,12 +9,12 @@ needed to try this out.
 It calls `/api/whoami` three times to show the three outcomes the resource
 server distinguishes:
 
-1. **valid token** — a JWT signed with the app's `signing_key`. Verified and
+1. **valid token**, a JWT signed with the app's `signing_key`. Verified and
    accepted: `200` with the resolved subject and scopes.
-2. **wrong token** — the same claims, but signed with a *different* key, so its
+2. **wrong token**, the same claims but signed with a *different* key, so its
    HS256 signature fails to verify. Rejected: `401` with body
    `{"error":"invalid_token"}`.
-3. **no token** — no `Authorization` header at all. Rejected with a bare `401`
+3. **no token**, no `Authorization` header at all. Rejected with a bare `401`
    (no error body), which is distinct from the bad-signature case above.
 
 ## Run it

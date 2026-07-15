@@ -43,6 +43,11 @@ sub authget ( $path, $tok ) {
     my $wa = $res->header('WWW-Authenticate');
     like( $wa, qr/^Bearer/, 'Bearer challenge' );
     like( $wa, qr/resource_metadata="[^"]+"/, 'carries resource_metadata' );
+    # TestApp configures resource_metadata_url explicitly; the override is used
+    # verbatim rather than derived from the resource (which would have given
+    # https://rs/.well-known/oauth-protected-resource/mcp).
+    like( $wa, qr{resource_metadata="\Qhttps://rs/.well-known/oauth-protected-resource\E"},
+        'configured resource_metadata_url wins over derivation' );
     unlike( $wa, qr/error=/, 'no error= for a missing token' );
     is( $res->header('Cache-Control'), 'no-store', 'no-store' );
 }
@@ -92,7 +97,7 @@ sub authget ( $path, $tok ) {
     like( $res->header('WWW-Authenticate'), qr/error="invalid_request"/,
         'invalid_request' );
 }
-# a non-Bearer scheme -> bare 401 (no error code, RFC 6750 §3)
+# a non-Bearer scheme -> bare 401 (no error code, RFC 6750 section 3)
 {
     my $res = request( GET '/secure', Authorization => 'Basic Zm9vOmJhcg==' );
     is( $res->code, 401, 'non-Bearer scheme -> 401' );
@@ -109,6 +114,24 @@ sub authget ( $path, $tok ) {
     is( $res->code, 500, 'resolver die -> 500' );
     is( eval { decode_json( $res->content )->{error} } // '', 'server_error',
         'generic server_error body, no leak' );
+}
+# The resolver hook is handed the verified claims, so its exception text must
+# not reach the log. TestApp's resolver dies with "resolver boom".
+{
+    my $log = '';
+    open my $fh, '>', \$log or die "in-memory filehandle: $!";
+    my $old = select $fh;    ## no critic (ProhibitOneArgSelect)
+    {
+        local *STDERR = $fh;
+        authget( '/secure', token( sub => 'boom' ) );
+    }
+    select $old;             ## no critic (ProhibitOneArgSelect)
+    close $fh;
+
+    unlike( $log, qr/resolver boom/,
+        'resolver exception text never reaches the log' );
+    like( $log, qr/oauth_resolve_subject died/,
+        'the fixed diagnostic string is still logged' );
 }
 
 done_testing;

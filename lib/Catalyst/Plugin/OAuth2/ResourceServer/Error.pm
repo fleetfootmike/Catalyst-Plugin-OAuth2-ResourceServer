@@ -21,7 +21,7 @@ Catalyst::Plugin::OAuth2::ResourceServer::Error - a Bearer-challenge error
 =head1 DESCRIPTION
 
 Thrown by the engine/seam to signal a bearer-auth failure. Attributes: C<error>
-(optional RFC 6750 code — C<invalid_token> / C<insufficient_scope> /
+(optional RFC 6750 code, one of C<invalid_token> / C<insufficient_scope> /
 C<invalid_request>; absent for a plain challenge), C<error_description>,
 C<scope> (echoed on C<insufficient_scope>), C<http_status> (default 401). The
 seam turns one of these into a C<WWW-Authenticate: Bearer ...> response.

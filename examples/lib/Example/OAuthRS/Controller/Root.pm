@@ -9,7 +9,7 @@ BEGIN { extends 'Catalyst::Controller' }
 __PACKAGE__->config( namespace => '' );
 
 # oauth_protect verifies the Bearer token and writes a 401/403 itself (returning
-# false) if it is missing/invalid/insufficient — so guard with an early return.
+# false) if it is missing/invalid/insufficient, so guard with an early return.
 sub whoami :Path('/api/whoami') :Args(0) {
     my ( $self, $c ) = @_;
     return unless $c->oauth_protect;

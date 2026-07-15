@@ -44,9 +44,17 @@ sub _invalid ( $self, $desc ) {
     );
 }
 
-# Verify a bearer JWT: signature + alg allowlist + exp (with leeway) + iss, then
-# an explicit aud-membership check against our own resource(s). Returns the
-# claims, or throws a 401 invalid_token (reason never leaked to the client).
+# Verify a bearer JWT: signature + alg allowlist + exp/nbf/iat (with leeway) +
+# iss, then an explicit aud-membership check against our own resource(s).
+# Returns the claims, or throws a 401 invalid_token (reason never leaked).
+#
+# Crypt::JWT verify_* semantics (see its POD): 1 = claim REQUIRED and valid,
+# undef = "validate only if present". exp is required (a token with no expiry
+# is never acceptable here). nbf and iat are optional per RFC 7519 4.1.5/4.1.6
+# and the companion AuthorizationServer mints no nbf at all, so both are
+# validate-if-present: requiring them would reject legitimate tokens. Note
+# verify_iat is asymmetric in Crypt::JWT -- omitting the key entirely disables
+# the iat check completely, so it must be passed explicitly as undef.
 sub verify_token ( $self, $jwt ) {
     my $claims = try {
         decode_jwt(
@@ -54,6 +62,8 @@ sub verify_token ( $self, $jwt ) {
             key          => $self->signing_key,
             accepted_alg => [ $self->jwt_alg ],
             verify_exp   => 1,
+            verify_nbf   => undef,
+            verify_iat   => undef,
             leeway       => $self->leeway,
             verify_iss   => $self->issuer,
         );
@@ -85,7 +95,7 @@ engine for the ResourceServer plugin
 
 Pure-logic engine (a Moo object) that holds the verification parameters and
 performs bearer-JWT validation independently of Catalyst.  Attributes:
-C<signing_key> (required), C<resource> (required — scalar or arrayref),
+C<signing_key> (required), C<resource> (required: scalar or arrayref),
 C<issuer> (required), C<jwt_alg> (default C<HS256>), C<leeway> (default 0).
 
 The engine is constructed per request by the Catalyst seam
@@ -103,12 +113,24 @@ Verifies a bearer JWT string. Steps performed:
 =over 4
 
 =item * Signature verification using C<signing_key> and the HS-alg allowlist
-(C<HS256>, C<HS384>, C<HS512> only — C<alg=none> and asymmetric algorithms
+(C<HS256>, C<HS384>, C<HS512> only: C<alg=none> and asymmetric algorithms
 are always rejected).
 
-=item * Expiry check with optional C<leeway> seconds of clock-skew tolerance.
+=item * Expiry (C<exp>) check with optional C<leeway> seconds of clock-skew
+tolerance. C<exp> is B<required>: a token carrying no expiry is rejected.
 
-=item * Issuer (C<iss>) match against the configured C<issuer>.
+=item * Not-before (C<nbf>) and issued-at (C<iat>) checks, also honouring
+C<leeway>. Both claims are optional (RFC 7519 4.1.5 and 4.1.6), so they are
+validated only when present: a token whose C<nbf> is in the future, or whose
+C<iat> is in the future, is rejected, but a token omitting either verifies
+normally. This matches what
+L<Catalyst::Plugin::OAuth2::AuthorizationServer> mints, which stamps C<iss>,
+C<aud>, C<iat> and C<exp> but no C<nbf>.
+
+=item * Issuer (C<iss>) match against the configured C<issuer>. The match is
+an exact string comparison, not a substring or prefix match: an C<iss> of
+C<https://as.exampleEVIL> does not satisfy a configured issuer of
+C<https://as.example>.
 
 =item * Payload type guard: the decoded payload must be a claims hashref.
 

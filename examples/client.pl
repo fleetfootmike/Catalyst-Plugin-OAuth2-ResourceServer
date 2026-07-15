@@ -5,9 +5,9 @@ use Crypt::JWT qw/encode_jwt/;
 # These MUST match the app config (examples/lib/Example/OAuthRS.pm).
 my $KEY      = 'example-resource-server-signing-key-0123456789';
 my $ISSUER   = 'http://localhost:5000';
-my $RESOURCE = 'urn:example:resource';
+my $RESOURCE = 'http://localhost:5000/api';
 
-# A key the app does NOT know about — a token signed with this fails signature
+# A key the app does NOT know about: a token signed with this fails signature
 # verification, so the RS rejects it with an invalid_token error.
 my $WRONG_KEY = 'a-different-wrong-signing-key-0123456789';
 
