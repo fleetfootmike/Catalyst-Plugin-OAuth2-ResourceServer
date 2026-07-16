@@ -35,6 +35,10 @@ WriteMakefile(
                 url  => 'https://github.com/fleetfootmike/Catalyst-Plugin-OAuth2-ResourceServer.git',
                 web  => 'https://github.com/fleetfootmike/Catalyst-Plugin-OAuth2-ResourceServer',
             },
+            bugtracker => {
+                web => 'https://github.com/fleetfootmike/Catalyst-Plugin-OAuth2-ResourceServer/issues',
+            },
+            homepage => 'https://github.com/fleetfootmike/Catalyst-Plugin-OAuth2-ResourceServer',
         },
     },
     clean => { FILES => 'Catalyst-Plugin-OAuth2-ResourceServer-*' },
