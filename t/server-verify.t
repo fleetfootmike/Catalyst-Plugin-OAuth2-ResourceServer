@@ -24,7 +24,7 @@ sub token (%claims) {
             sub   => 'user-1',
             aud   => 'https://rs.example/mcp',
             iss   => 'https://as.example',
-            scope => 'gobby:read',
+            scope => 'example:read',
             exp   => time + 60,
             %claims,
         },
@@ -49,7 +49,7 @@ like(
 {
     my $claims = engine->verify_token( token() );
     is( $claims->{sub},   'user-1',     'sub claim' );
-    is( $claims->{scope}, 'gobby:read', 'scope claim' );
+    is( $claims->{scope}, 'example:read', 'scope claim' );
 }
 
 # array aud containing our resource is accepted
@@ -144,7 +144,7 @@ ok( engine( leeway => 30 )->verify_token( token( iat => time + 10 ) ),
             aud   => 'https://rs.example/mcp',
             iat   => $now,
             exp   => $now + 3600,
-            scope => 'gobby:read',
+            scope => 'example:read',
         },
         alg => 'HS256',
         key => $KEY,

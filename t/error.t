@@ -18,8 +18,8 @@ is( $e->http_status,       401,             'still 401' );
 
 # insufficient_scope carries scope + 403
 my $s = $class->new(
-    error => 'insufficient_scope', http_status => 403, scope => 'gobby:read' );
-is( $s->scope,       'gobby:read', 'scope attr' );
+    error => 'insufficient_scope', http_status => 403, scope => 'example:read' );
+is( $s->scope,       'example:read', 'scope attr' );
 is( $s->http_status, 403,          '403 for scope' );
 
 # throw dies with a blessed instance

@@ -10,7 +10,7 @@ __PACKAGE__->config(
         resource              => 'https://rs/mcp',
         issuer                => 'https://as',
         authorization_servers => ['https://as'],
-        scopes_supported      => [ 'gobby:read', 'gobby:themes:write' ],
+        scopes_supported      => [ 'example:read', 'example:themes:write' ],
         resource_metadata_url => 'https://rs/.well-known/oauth-protected-resource',
     },
 );
