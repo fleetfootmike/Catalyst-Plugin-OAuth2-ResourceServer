@@ -257,7 +257,7 @@ Server plugin for Catalyst
             resource              => 'https://api.example/mcp',
             issuer                => 'https://api.example',
             authorization_servers => ['https://api.example'],
-            scopes_supported      => ['gobby:read'],
+            scopes_supported      => ['example:read'],
         },
     );
 
@@ -273,7 +273,7 @@ Server plugin for Catalyst
     sub mcp :Path('/mcp') :Args(0) {
         my ( $self, $c ) = @_;
         return unless $c->oauth_protect;
-        return unless $c->oauth_assert_scope('gobby:read');
+        return unless $c->oauth_assert_scope('example:read');
         # $c->oauth_identity / $c->oauth_claims now available
     }
 
@@ -375,7 +375,7 @@ identity + claims; writes a 401 challenge and returns false on failure.
 
 =head2 oauth_assert_scope( @required )
 
-    return unless $c->oauth_assert_scope('gobby:read', 'gobby:write');
+    return unless $c->oauth_assert_scope('example:read', 'example:write');
 
 Returns true if all required scopes are present in the verified token; writes a
 403 C<insufficient_scope> challenge and returns false otherwise. Call after

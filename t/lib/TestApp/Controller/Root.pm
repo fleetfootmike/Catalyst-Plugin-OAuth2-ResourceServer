@@ -15,7 +15,7 @@ sub metadata :Path('/.well-known/oauth-protected-resource') :Args(0) {
 sub secure :Path('/secure') :Args(0) {
     my ( $self, $c ) = @_;
     return unless $c->oauth_protect;
-    return unless $c->oauth_assert_scope('gobby:read');
+    return unless $c->oauth_assert_scope('example:read');
     my $id = $c->oauth_identity->{id};
     $c->response->body( "ok:$id:" . join( ' ', $c->oauth_scopes ) );
 }
@@ -23,7 +23,7 @@ sub secure :Path('/secure') :Args(0) {
 sub secure_write :Path('/secure-write') :Args(0) {
     my ( $self, $c ) = @_;
     return unless $c->oauth_protect;
-    return unless $c->oauth_assert_scope('gobby:themes:write');
+    return unless $c->oauth_assert_scope('example:themes:write');
     $c->response->body('ok');
 }
 

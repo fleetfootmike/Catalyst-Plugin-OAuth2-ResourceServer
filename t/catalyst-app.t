@@ -13,7 +13,7 @@ sub token (%claims) {
     return encode_jwt(
         payload => {
             sub => 'user-1', aud => 'https://rs/mcp', iss => 'https://as',
-            scope => 'gobby:read', exp => time + 60, %claims,
+            scope => 'example:read', exp => time + 60, %claims,
         },
         alg => 'HS256', key => $KEY,
     );
@@ -27,7 +27,7 @@ sub authget ( $path, $tok ) {
 {
     my $res = authget( '/secure', token() );
     is( $res->code, 200, 'valid bearer -> 200' );
-    is( $res->content, 'ok:user-1:gobby:read', 'identity + scope visible to action' );
+    is( $res->content, 'ok:user-1:example:read', 'identity + scope visible to action' );
 }
 
 # --- the Bearer scheme name is case-insensitive (RFC 7235) ---
@@ -69,12 +69,12 @@ sub authget ( $path, $tok ) {
 
 # --- insufficient scope -> 403 ---
 {
-    my $res = authget( '/secure-write', token() );   # only has gobby:read
+    my $res = authget( '/secure-write', token() );   # only has example:read
     is( $res->code, 403, 'missing required scope -> 403' );
     like( $res->header('WWW-Authenticate'),
         qr/error="insufficient_scope"/, 'insufficient_scope' );
     like( $res->header('WWW-Authenticate'),
-        qr/scope="gobby:themes:write"/, 'names the required scope' );
+        qr/scope="example:themes:write"/, 'names the required scope' );
 }
 
 # --- RFC 9728 protected-resource metadata ---
@@ -85,7 +85,7 @@ sub authget ( $path, $tok ) {
     is( $m->{resource}, 'https://rs/mcp', 'resource' );
     is_deeply( $m->{authorization_servers}, ['https://as'], 'authorization_servers' );
     is_deeply( $m->{bearer_methods_supported}, ['header'], 'bearer methods' );
-    is_deeply( $m->{scopes_supported}, [ 'gobby:read', 'gobby:themes:write' ],
+    is_deeply( $m->{scopes_supported}, [ 'example:read', 'example:themes:write' ],
         'scopes_supported advertised' );
     is( $res->header('Cache-Control'), 'no-store', 'metadata no-store' );
 }
@@ -105,7 +105,7 @@ sub authget ( $path, $tok ) {
 }
 # array-valued scope claim is honoured
 {
-    my $res = authget( '/secure', token( scope => ['gobby:read'] ) );
+    my $res = authget( '/secure', token( scope => ['example:read'] ) );
     is( $res->code, 200, 'array scope claim accepted' );
 }
 # a die in oauth_resolve_subject -> clean 500 server_error (not an unhandled 500)
