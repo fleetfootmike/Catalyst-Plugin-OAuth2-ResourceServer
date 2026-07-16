@@ -62,7 +62,12 @@ my %fail = (
     expired      => token( exp => time - 10 ),
     wrong_aud    => token( aud => 'https://other/api' ),
     wrong_iss    => token( iss => 'https://evil' ),
-    bad_sig      => do { my $t = token(); $t =~ s/.$/X/; $t },
+    bad_sig      => encode_jwt(
+        payload => {
+            sub => 'user-1', aud => 'https://rs.example/mcp',
+            iss => 'https://as.example', exp => time + 60,
+        },
+        alg => 'HS256', key => $KEY . '-tampered' ),
     malformed    => 'not-a-jwt',
     no_aud       => encode_jwt(
         payload => { sub => 'u', iss => 'https://as.example', exp => time + 60 },
